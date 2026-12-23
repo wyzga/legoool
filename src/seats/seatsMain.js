@@ -233,8 +233,8 @@ const COLORS = {
   legsHex: ['Dżins', 'Jasny dżins', 'Czarny', 'Szary', 'Beżowy', 'Biały'],
 };
 const TABS = [
-  { id: 'glowa', label: 'Głowa', zoom: 0.85, yaw: -0.25, groups: [['sex', 'Płeć'], ['size', 'Wiek'], ['skin', 'Skóra'], ['hair', 'Fryzura'], ['hairHex', 'Kolor włosów'], ['beard', 'Zarost'], ['expr', 'Mina']] },
-  { id: 'ubranie', label: 'Ubranie', zoom: 0, yaw: -0.3, groups: [['outfit', 'Góra'], ['scarf', 'Szalik'], ['glasses', 'Okulary'], ['head', 'Czapka'], ['headHex', 'Kolor czapki'], ['legsHex', 'Spodnie']] },
+  { id: 'glowa', label: 'Głowa', zoom: 0.72, yaw: -0.25, groups: [['sex', 'Płeć'], ['size', 'Wiek'], ['skin', 'Skóra'], ['hair', 'Fryzura'], ['hairHex', 'Kolor włosów'], ['beard', 'Zarost'], ['glasses', 'Okulary'], ['expr', 'Mina']] },
+  { id: 'ubranie', label: 'Ubranie', zoom: 0, yaw: -0.3, groups: [['outfit', 'Góra'], ['scarf', 'Szalik'], ['head', 'Czapka'], ['headHex', 'Kolor czapki'], ['legsHex', 'Spodnie']] },
   { id: 'podpis', label: 'Podpis', zoom: 0.25, yaw: Math.PI, groups: [] },
 ];
 const DARK_OK = new Set(['#F1F5F9', '#F1F3F6', '#E9EAEC', '#FBE3CC', '#F0E2BE']);

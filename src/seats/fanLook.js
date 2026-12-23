@@ -38,6 +38,16 @@ export const OPTIONS = Object.freeze({
     { id: 'space_buns', label: 'Dwa koczki' },
     { id: 'high_top_afro', label: 'Afro' },
     { id: 'bald', label: 'Bez włosów' },
+    { id: 'slick_back', label: 'Zaczesane do tyłu' },
+    { id: 'curtains', label: 'Na dwie strony' },
+    { id: 'spiky', label: 'Postawione na żel' },
+    { id: 'flat_top', label: 'Płaska góra' },
+    { id: 'mohawk', label: 'Irokez' },
+    { id: 'man_bun', label: 'Kok i wygolone boki' },
+    { id: 'mullet', label: 'Plereza' },
+    { id: 'dreads', label: 'Dredy' },
+    { id: 'cornrows', label: 'Warkoczyki' },
+    { id: 'wreath', label: 'Łysina z wiankiem' },
   ],
   hairHex: ['#17120F', '#3B2417', '#6B452A', '#7E2F1B', '#A8743C', '#DDB464', '#F0E2BE', '#B4491F', '#8D9198', '#E9EAEC', '#C8102E', '#2458D6', '#E56AA6'],
   beard: [
@@ -60,6 +70,14 @@ export const OPTIONS = Object.freeze({
     { id: 'round', label: 'Okrągłe' },
     { id: 'square', label: 'Prostokątne' },
     { id: 'sun', label: 'Słoneczne' },
+    { id: 'wire', label: 'Druciane' },
+    { id: 'thick', label: 'Grube oprawki' },
+    { id: 'cat', label: 'Kocie oko' },
+    { id: 'aviator', label: 'Pilotki' },
+    { id: 'sport', label: 'Sportowe' },
+    { id: 'wisla', label: 'W barwach Wisły' },
+    { id: 'star', label: 'Gwiazdy' },
+    { id: 'heart', label: 'Serca' },
   ],
   head: [
     { id: 'none', label: 'Brak' },
@@ -86,7 +104,10 @@ export const OPTIONS = Object.freeze({
 /** The hair on offer, in the order of the maker; the first one is the start. */
 export const HAIR_FOR = Object.freeze({
   f: ['long', 'long_fringe', 'wavy', 'curls', 'bob', 'bob_fringe', 'pixie', 'pony', 'pony_high', 'pigtails', 'braid', 'braids', 'bun', 'space_buns', 'high_top_afro', 'bald'],
-  m: ['short_crop', 'receding_short_buzz', 'short_quiff', 'side_part_swept', 'fringe_straight', 'curly_top_fade', 'high_top_afro', 'seventies', 'long', 'pony', 'bun', 'bald'],
+  m: [
+    'short_crop', 'receding_short_buzz', 'short_quiff', 'side_part_swept', 'slick_back', 'fringe_straight', 'curtains', 'spiky', 'flat_top', 'mohawk', 'curly_top_fade',
+    'high_top_afro', 'dreads', 'cornrows', 'mullet', 'seventies', 'long', 'pony', 'bun', 'man_bun', 'wreath', 'bald',
+  ],
 });
 
 export const DEFAULT_LOOK = Object.freeze({

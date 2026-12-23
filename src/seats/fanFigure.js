@@ -296,45 +296,103 @@ const put = (parent, geometry, material, x, y, z, rx = 0, ry = 0, rz = 0) => {
   return m;
 };
 
+/** Outlines of a lens: half width a, half height b; sx: which eye (-1 / 1), for the ones that are not symmetrical. */
+const LENS = {
+  oval(s, a, b) {
+    s.absellipse(0, 0, a, b, 0, Math.PI * 2);
+  },
+  box(s, a, b) {
+    const r = Math.min(a, b) * 0.36;
+    s.moveTo(-a + r, -b);
+    s.lineTo(a - r, -b);
+    s.quadraticCurveTo(a, -b, a, -b + r);
+    s.lineTo(a, b - r);
+    s.quadraticCurveTo(a, b, a - r, b);
+    s.lineTo(-a + r, b);
+    s.quadraticCurveTo(-a, b, -a, b - r);
+    s.lineTo(-a, -b + r);
+    s.quadraticCurveTo(-a, -b, -a + r, -b);
+  },
+  drop(s, a, b, sx) {
+    // (pilots': straight on top, hanging outwards)
+    const o = a * sx;
+    s.moveTo(-o * 0.86, b * 0.86);
+    s.quadraticCurveTo(0, b * 1.08, o * 0.86, b * 0.9);
+    s.bezierCurveTo(o * 1.12, b * 0.5, o * 1.02, -b * 0.95, o * 0.22, -b);
+    s.bezierCurveTo(-o * 0.5, -b, -o * 1.1, b * 0.1, -o * 0.86, b * 0.86);
+  },
+  cat(s, a, b, sx) {
+    const o = a * sx;
+    s.moveTo(-o * 0.94, b * 0.5);
+    s.quadraticCurveTo(o * 0.2, b * 0.62, o * 1.24, b * 1.36);
+    s.bezierCurveTo(o * 1.12, -b * 0.3, o * 0.72, -b, 0, -b);
+    s.bezierCurveTo(-o * 0.72, -b, -o * 1.02, -b * 0.35, -o * 0.94, b * 0.5);
+  },
+  star(s, a) {
+    for (let i = 0; i < 10; i++) {
+      const t = Math.PI / 2 + (i * Math.PI) / 5;
+      const r = i % 2 ? a * 0.56 : a;
+      s[i ? 'lineTo' : 'moveTo'](Math.cos(t) * r, Math.sin(t) * r);
+    }
+    s.closePath();
+  },
+  heart(s, a, b) {
+    s.moveTo(0, -b);
+    s.bezierCurveTo(-a * 0.55, -b * 0.55, -a, -b * 0.1, -a, b * 0.36);
+    s.bezierCurveTo(-a, b * 1.12, -a * 0.2, b * 1.16, 0, b * 0.52);
+    s.bezierCurveTo(a * 0.2, b * 1.16, a, b * 1.12, a, b * 0.36);
+    s.bezierCurveTo(a, -b * 0.1, a * 0.55, -b * 0.55, 0, -b);
+  },
+};
+// t: how thick the frame is; arms / left: another colour of the arms / of the frame before the left eye; lens: a tint (else clear glass)
+const GLASSES = {
+  round: { shape: 'oval', w: 0.1, h: 0.1, t: 0.02, rim: '#2b1c12' },
+  square: { shape: 'box', w: 0.115, h: 0.078, t: 0.02, rim: '#101318' },
+  sun: { shape: 'box', w: 0.115, h: 0.082, t: 0.02, rim: '#0c0d10', lens: '#07080b' },
+  wire: { shape: 'oval', w: 0.108, h: 0.092, t: 0.01, rim: '#C9A24B', metal: 0.75 },
+  thick: { shape: 'box', w: 0.127, h: 0.1, t: 0.034, rim: '#15110f' },
+  cat: { shape: 'cat', w: 0.112, h: 0.076, t: 0.022, rim: '#8E1230' },
+  aviator: { shape: 'drop', w: 0.122, h: 0.1, t: 0.011, rim: '#D1AC55', metal: 0.75, lens: '#3A2A18' },
+  sport: { visor: true, w: 0.3, h: 0.088, t: 0.018, rim: '#C8102E', lens: '#123F9E' },
+  wisla: { shape: 'box', w: 0.12, h: 0.088, t: 0.028, rim: '#C8102E', left: '#0A3FB0', arms: '#F1F3F6' },
+  star: { shape: 'star', w: 0.142, h: 0.142, t: 0.026, rim: '#C8102E', lens: '#5A0815' },
+  heart: { shape: 'heart', w: 0.125, h: 0.108, t: 0.024, rim: '#E0365A', lens: '#5C0F28' },
+};
+
 function addGlasses(head, D, kind) {
-  const sun = kind === 'sun';
-  const rim = plain(sun ? '#0c0d10' : kind === 'round' ? '#2b1c12' : '#101318', 0.25);
+  const G = GLASSES[kind];
+  const frame = (hex) => plain(hex, G.metal ? 0.22 : 0.25, { metalness: G.metal || 0.02 });
+  const rim = frame(G.rim);
+  const arms = G.arms ? frame(G.arms) : rim;
   const glass = new THREE.MeshStandardMaterial({
-    color: sun ? '#07080b' : '#dfeaff', roughness: 0.06, metalness: sun ? 0.4 : 0, transparent: !sun, opacity: sun ? 1 : 0.16, depthWrite: sun,
+    color: G.lens || '#dfeaff', roughness: 0.06, metalness: G.lens ? 0.4 : 0, transparent: !G.lens, opacity: G.lens ? 1 : 0.16, depthWrite: Boolean(G.lens),
   });
   const z = D.headD / 2 + 0.03;
   const y = D.headH * GLASSES_Y;
-  const x = 0.135;
-  const w = kind === 'round' ? 0.1 : 0.115;
-  const h = kind === 'round' ? 0.1 : sun ? 0.082 : 0.078;
-  const shape = (a, b, r) => {
+  const x = G.visor ? 0 : 0.135;
+  const { w, h, t } = G;
+  const outline = (inset, sx) => {
     const s = new THREE.Shape();
-    if (kind === 'round') s.absarc(0, 0, a, 0, Math.PI * 2);
-    else {
-      s.moveTo(-a + r, -b);
-      s.lineTo(a - r, -b);
-      s.quadraticCurveTo(a, -b, a, -b + r);
-      s.lineTo(a, b - r);
-      s.quadraticCurveTo(a, b, a - r, b);
-      s.lineTo(-a + r, b);
-      s.quadraticCurveTo(-a, b, -a, b - r);
-      s.lineTo(-a, -b + r);
-      s.quadraticCurveTo(-a, -b, -a + r, -b);
-    }
+    LENS[G.visor ? 'box' : G.shape](s, w - inset, h - inset, sx);
     return s;
   };
-  for (const sx of [-1, 1]) {
-    const frame = shape(w, h, 0.03);
-    frame.holes.push(shape(w - 0.02, h - 0.02, 0.018));
-    put(head, new THREE.ExtrudeGeometry(frame, { depth: 0.03, bevelEnabled: false, curveSegments: 20 }), rim, sx * x, y, z - 0.015);
-    put(head, new THREE.ShapeGeometry(shape(w - 0.015, h - 0.015, 0.018), 20), glass, sx * x, y, z + 0.004).renderOrder = 2;
-    put(head, new THREE.BoxGeometry(0.02, 0.026, D.headD * 0.62), rim, sx * (D.headW / 2 - 0.008), y + 0.01, z - D.headD * 0.31 - 0.07);
-    // (the hinge follows the rounded edge of the face)
-    const from = x + w - 0.012;
-    const run = D.headW / 2 - 0.018 - from;
-    put(head, new THREE.BoxGeometry(Math.hypot(run, 0.075) + 0.012, 0.026, 0.022), rim, sx * (from + run / 2), y + 0.01, z - 0.0375, 0, sx * Math.atan2(0.075, run));
+  for (const sx of G.visor ? [1] : [-1, 1]) {
+    const f = outline(0, sx);
+    f.holes.push(outline(t, sx));
+    put(head, new THREE.ExtrudeGeometry(f, { depth: 0.03, bevelEnabled: false, curveSegments: 20 }), sx > 0 && G.left ? frame(G.left) : rim, sx * x, y, z - 0.015);
+    put(head, new THREE.ShapeGeometry(outline(t * 0.75, sx), 20), glass, sx * x, y, z + 0.004).renderOrder = 2;
   }
-  put(head, new THREE.BoxGeometry(0.06, 0.022, 0.024), rim, 0, y + 0.012, z);
+  for (const sx of [-1, 1]) {
+    put(head, new THREE.BoxGeometry(0.02, G.metal ? 0.016 : 0.026, D.headD * 0.62), arms, sx * (D.headW / 2 - 0.008), y + 0.01, z - D.headD * 0.31 - 0.07);
+    // (the hinge follows the rounded edge of the face)
+    const from = x + w * (G.shape === 'star' ? 0.8 : 1) - 0.012;
+    const run = D.headW / 2 - 0.018 - from;
+    put(head, new THREE.BoxGeometry(Math.hypot(run, 0.075) + 0.012, G.metal ? 0.016 : 0.026, 0.022), arms, sx * (from + run / 2), y + 0.01, z - 0.0375, 0, sx * Math.atan2(0.075, run));
+  }
+  if (G.visor) return;
+  const bridge = Math.max(0.03, 2 * (x - w) + 0.02 + t);
+  put(head, new THREE.BoxGeometry(bridge, G.metal ? 0.012 : 0.022, 0.024), rim, 0, y + 0.012, z);
+  if (kind === 'aviator') put(head, new THREE.BoxGeometry(0.12, 0.011, 0.02), rim, 0, y + h * 0.8, z);
 }
 const GLASSES_Y = 0.592; // (the eyes' height on the face print)
 
@@ -361,15 +419,21 @@ function addHat(head, D, kind, hex, wide) {
   put(head, new THREE.IcosahedronGeometry(0.12, 2), accent, 0, top + 0.25, -0.02);
 }
 
-/** What the game's own hair makes of a style; the rest comes from addLongHair. */
+/** What the game's own hair makes of a style; the rest comes from addHair. */
 const HAIR_BASE = {
   long: 'side_part_swept', long_fringe: 'fringe_straight', wavy: 'side_part_swept', curls: 'curly_top_fade', bob: 'side_part_swept',
   bob_fringe: 'fringe_straight', pixie: 'side_part_swept', pony: 'slicked', pony_high: 'slicked', pigtails: 'fringe_straight',
   braid: 'slicked', braids: 'side_part_swept', bun: 'slicked', space_buns: 'fringe_straight',
+  slick_back: 'slicked', curtains: 'short_crop', spiky: 'short_crop', flat_top: 'receding_short_buzz', mullet: 'short_crop', dreads: 'short_crop', cornrows: 'receding_short_buzz',
+  mohawk: 'receding_short_buzz', man_bun: 'receding_short_buzz', wreath: 'bald',
 };
-const UP_ON_TOP = new Set(['bun', 'space_buns', 'pixie']); // (nothing of them shows under a hat)
+// the sides are shaved close: the short base gets a colour between the skin and the hair (dyed hair: the natural one underneath)
+const SHAVED = new Set(['flat_top', 'mohawk', 'man_bun', 'cornrows']);
+const DYED = new Set(['#C8102E', '#2458D6', '#E56AA6']);
+const stubble = (look, skin) => '#' + new THREE.Color(DYED.has(look.hairHex) ? '#3B2417' : look.hairHex).lerp(new THREE.Color(skin), 0.17).getHexString();
+const UP_ON_TOP = new Set(['bun', 'space_buns', 'pixie', 'slick_back', 'curtains', 'spiky', 'flat_top', 'mohawk', 'man_bun', 'wreath']); // (nothing of them shows under a hat)
 
-function addLongHair(head, D, kind, mat, hat) {
+function addHair(head, D, kind, mat, hat) {
   const w = D.headW;
   const top = D.headH;
   const back = -D.headD / 2;
@@ -486,6 +550,79 @@ function addLongHair(head, D, kind, mat, hat) {
         band(0.105, sx * 0.25, top + 0.05, -0.05, Math.PI / 2, sx * -0.2);
       }
       break;
+    case 'slick_back': // off the forehead in thick strands, down to the nape
+      for (let i = 0; i < 5; i++) {
+        box(0.23, 0.17, D.headD + 0.05, 0.08, (i - 2) * 0.142, top + 0.075 - Math.abs(i - 2) * 0.014, -0.025, -0.07);
+        box(0.23, 0.42 - Math.abs(i - 2) * 0.03, 0.15, 0.07, (i - 2) * 0.142, top - 0.15, back - 0.005, 0.05);
+      }
+      break;
+    case 'curtains': // parted in the middle, both halves fall beside the eyes
+      for (const sx of [-1, 1]) {
+        box(w * 0.53, 0.15, D.headD * 0.94, 0.07, sx * w * 0.255, top + 0.05, 0.0, 0, 0, sx * -0.16);
+        box(0.27, 0.13, 0.12, 0.055, sx * 0.15, top - 0.015, front + 0.005, 0, 0, sx * -0.5);
+        box(0.13, 0.27, 0.12, 0.055, sx * (w / 2 - 0.06), top - 0.16, front + 0.0, 0, 0, sx * 0.12);
+        box(0.09, 0.3, 0.34, 0.04, sx * (w / 2 + 0.004), top - 0.15, front - 0.2);
+      }
+      break;
+    case 'spiky':
+      for (let j = 0; j < 4; j++) {
+        const n = j % 2 ? 4 : 5;
+        for (let i = 0; i < n; i++) {
+          const x = (i - (n - 1) / 2) * 0.155;
+          const z = front - 0.09 - j * 0.15;
+          put(head, new THREE.ConeGeometry(0.095, 0.27, 7), mat, x, top + 0.12, z, 0.42 - j * 0.24, i, x * -0.9);
+        }
+      }
+      break;
+    case 'flat_top':
+      box(w - 0.02, 0.27, D.headD - 0.02, 0.055, 0, top + 0.11, -0.005);
+      break;
+    case 'mohawk': // (from the forehead over the top, down to the nape)
+      for (let i = 0; i < 7; i++) {
+        const tall = [0.3, 0.38, 0.42, 0.42, 0.4, 0.36, 0.32][i];
+        box(0.19, tall, 0.17, 0.065, 0, top + tall * (i < 6 ? 0.3 : 0.08), front - 0.09 - i * 0.105, 0.3 - i * 0.18);
+      }
+      for (let i = 0; i < 4; i++) box(0.18, 0.17, 0.26 - i * 0.045, 0.06, 0, top - 0.02 - i * 0.105, back - 0.03 + i * 0.012, -0.35);
+      break;
+    case 'man_bun':
+      box(w * 0.84, 0.13, D.headD * 0.98, 0.06, 0, top + 0.02, 0.0);
+      box(w * 0.66, 0.1, D.headD * 0.8, 0.045, 0, top + 0.075, -0.06, 0.05);
+      ball(0.145, 0, top + 0.19, back + 0.2);
+      band(0.095, 0, top + 0.115, back + 0.21, Math.PI / 2 - 0.2);
+      break;
+    case 'mullet': // short in front, long behind
+      if (!hat) box(w * 0.8, 0.11, 0.34, 0.05, 0, top + 0.05, front - 0.17, 0.08);
+      for (let i = 0; i < 5; i++) box(0.185, 0.62 - Math.abs(i - 2) * 0.05, 0.16, 0.07, (i - 2) * 0.155, top - 0.42, back - 0.035 - (i % 2) * 0.02, 0.1);
+      for (const sx of [-1, 1]) box(0.09, 0.4, 0.2, 0.04, sx * (w / 2 + 0.005), top - 0.38, back + 0.13);
+      break;
+    case 'dreads': {
+      const rope = (x, y, z, len, rx = 0, rz = 0) => {
+        const g = new THREE.CapsuleGeometry(0.043, len, 4, 8).translate(0, -len / 2, 0);
+        put(head, g, mat, x, y, z, rx, 0, rz);
+        put(head, new THREE.CylinderGeometry(0.049, 0.049, 0.04, 10).translate(0, -len + 0.02, 0), plain('#C8102E', 0.5), x, y, z, rx, 0, rz).visible = (Math.round(x * 100) & 3) === 0;
+      };
+      const y = hat ? top - 0.16 : top - 0.02;
+      for (let i = 0; i < 8; i++) rope((i - 3.5) * 0.1, y, back - 0.02 - (i % 2) * 0.045, 0.6 - (i % 3) * 0.05, 0.06);
+      for (const sx of [-1, 1]) for (let i = 0; i < 4; i++) rope(sx * (w / 2 + 0.02 + (i % 2) * 0.025), y, back + 0.06 + i * 0.105, 0.56 - i * 0.045, 0, sx * 0.06);
+      if (!hat) {
+        for (let i = 0; i < 7; i++) {
+          const g = new THREE.CapsuleGeometry(0.05, D.headD * 0.86, 4, 8).rotateX(Math.PI / 2);
+          put(head, g, mat, (i - 3) * 0.112, top + 0.05 - Math.abs(i - 3) * 0.012, -0.02);
+        }
+      }
+      break;
+    }
+    case 'cornrows': // five braids from the forehead to the neck, the scalp between them
+      for (let i = 0; i < 5; i++) {
+        const x = (i - 2) * 0.158;
+        if (!hat) for (let j = 0; j < 11; j++) ball(0.064, x, top + 0.02 - Math.abs(i - 2) * 0.01 - (j === 0 ? 0.03 : 0), front - 0.03 - j * 0.064, 0.85);
+        for (let j = hat ? 3 : 0; j < 9; j++) ball(0.066 - j * 0.0025, x, top - 0.03 - j * 0.064, back - 0.02);
+        band(0.036, x, top - 0.585, back - 0.02, Math.PI / 2);
+      }
+      break;
+    case 'wreath': // a bald crown, hair from ear to ear
+      box(w + 0.06, 0.42, 0.6, 0.18, 0, top - 0.29, back + 0.265).scale.y = 0.84;
+      break;
     default:
   }
 }
@@ -546,10 +683,12 @@ export class FanFigure {
     const hat = look.head !== 'none';
     // (under a hat only the hair that shows below it)
     let hairStyle = HAIR_BASE[look.hair] || look.hair;
-    if (hat && hairStyle !== 'seventies' && hairStyle !== 'bald') hairStyle = 'receding_short_buzz';
+    if (hat && hairStyle !== 'seventies' && look.hair !== 'bald') hairStyle = 'receding_short_buzz';
     const skin = paintedSkin(look.skin);
     const faceLook = { skinHex: skin, hairHex: look.hairHex, hairStyle, beard: look.beard, beardHex: look.hairHex, expr: look.expr, browK: look.sex === 'f' ? 0.62 : 1 };
-    if (hat) faceLook.hairHex = look.hair === 'bald' ? null : look.hairHex;
+    const shaved = SHAVED.has(look.hair) ? stubble(look, skin) : null;
+    if (shaved) faceLook.hairHex = shaved;
+    else if (hat) faceLook.hairHex = look.hair === 'bald' ? null : look.hairHex;
     this.face = createKlocuchFaceController(faceLook, { width: 512, height: 256 });
     if (look.sex === 'f') lashes(this.face.texture, look, { expr: look.expr, blink: 0 });
     this.textures = {
@@ -562,7 +701,7 @@ export class FanFigure {
     };
     const fig = buildKlocuchFigure({
       textures: { ...this.textures, face: this.face.texture },
-      colors: { skin, hair: look.hairHex, jersey: o.base, collar: o.collar || null, boot: '#F4F5F7', bootStripe: '#C8102E', bootStripe2: '#0A3FB0', sole: '#E9EBEF' },
+      colors: { skin, hair: shaved || look.hairHex, jersey: o.base, collar: o.collar || null, boot: '#F4F5F7', bootStripe: '#C8102E', bootStripe2: '#0A3FB0', sole: '#E9EBEF' },
       look: { ...faceLook, hairStyle },
       longSleeves: Boolean(o.long),
       castShadow: false,
@@ -573,10 +712,10 @@ export class FanFigure {
     });
     this.fig = fig;
     const { nodes, dims: D } = fig;
-    const hair = fig.parts.mHair;
+    const hair = shaved ? plain(look.hairHex, 0.2) : fig.parts.mHair;
     if (look.glasses !== 'none') addGlasses(nodes.head, D, look.glasses);
     if (hat) addHat(nodes.head, D, look.head, look.headHex, hairStyle === 'seventies' ? 0.2 : 0.09); // (over thick hair: a bigger one)
-    if (HAIR_BASE[look.hair] && !(hat && UP_ON_TOP.has(look.hair))) addLongHair(nodes.head, D, look.hair, hair, hat);
+    if (HAIR_BASE[look.hair] && !(hat && UP_ON_TOP.has(look.hair))) addHair(nodes.head, D, look.hair, hair, hat);
     if (o.long) {
       // the hood / the collar behind the neck
       const m = plain(look.outfit === 'jacket' ? '#31415F' : o.base, 0.6);
