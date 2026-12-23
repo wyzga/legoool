@@ -128,3 +128,80 @@ export function makersMark(g, img, x, y, w) {
   c.putImageData(d, 0, 0);
   g.drawImage(cv, x, y, w, (w * sh) / sw);
 }
+
+// ---- the T-shirt "Wierność Pies" -----------------------------------------------------------------
+// Half a dog's head with cracked paint and a red eye; it ends at x = 323 with a straight cut. y: 37 - 845.
+const HALF = {
+  white: [
+    [128, 148, 165, 134, 215, 125, 290, 126, 323, 134, 323, 594, 296, 592, 270, 606, 256, 640, 262, 664, 280, 674, 323, 676, 323, 744, 296, 752, 264, 785, 242, 765, 234, 728,
+      240, 690, 216, 672, 236, 664, 228, 646, 202, 652, 202, 626, 218, 614, 196, 598, 168, 592, 152, 556, 118, 552, 122, 484, 160, 500, 232, 488, 246, 498, 252, 516, 264, 512,
+      268, 478, 258, 458, 215, 440, 176, 430, 124, 418, 112, 392, 118, 345, 108, 368, 88, 362, 76, 300, 72, 250, 78, 205, 96, 215, 112, 180], // the skull and the muzzle
+    [100, 64, 72, 112, 46, 160, 44, 220, 66, 300, 72, 260, 62, 200, 70, 150, 90, 112], [117, 37, 104, 58, 104, 120, 110, 170, 100, 205, 132, 152, 122, 110], // the ear
+    [214, 676, 232, 694, 234, 722, 222, 702], [304, 640, 323, 636, 323, 662, 292, 660],
+    [50, 342, 60, 352, 60, 390, 70, 410, 62, 494, 50, 492, 54, 430, 48, 380], [92, 546, 104, 552, 134, 590, 144, 616, 168, 636, 162, 666, 136, 654, 132, 628, 104, 604, 100, 574],
+    [130, 736, 150, 730, 164, 745, 166, 780, 186, 815, 212, 845, 196, 843, 170, 815, 156, 785, 152, 752],
+  ],
+  dark: [[292, 358, 310, 366, 318, 400, 296, 408, 288, 384], [270, 428, 296, 428, 306, 446, 300, 474, 288, 478, 284, 454]], // the frown
+  red: [[145, 432, 176, 437, 214, 452, 242, 464, 204, 477, 168, 469, 152, 452]],
+  cracks: [
+    [158, 136, 190, 180, 240, 225, 262, 170, 290, 126], [240, 225, 250, 320, 215, 375, 190, 385, 150, 350, 116, 344], [215, 375, 250, 392, 290, 362], [250, 320, 288, 292, 323, 270],
+    [72, 250, 130, 236, 190, 180], [262, 170, 323, 196], [190, 385, 172, 430], [122, 520, 176, 536, 232, 490], [176, 536, 200, 600], [232, 540, 276, 520, 323, 530], [250, 700, 300, 690, 323, 706],
+  ],
+};
+/** @param {number} cut where the straight edge stands @param {number} side 1: the half left of it, -1: its mirror @param {number} h height */
+function halfDog(g, cut, y, h, side, cracked) {
+  const k = h / 808;
+  g.save();
+  g.translate(cut, y);
+  g.scale(k * 1.08 * side, k);
+  g.translate(-323, -37);
+  for (const [fill, shapes] of [[INK, HALF.white], ['#0E0F12', HALF.dark], ['#E0142C', HALF.red]]) {
+    g.fillStyle = fill;
+    g.beginPath();
+    for (const s of shapes) poly(g, s);
+    g.fill();
+  }
+  if (cracked) {
+    g.strokeStyle = '#15171C';
+    g.lineWidth = 4;
+    g.lineJoin = 'bevel';
+    g.beginPath();
+    for (const c of HALF.cracks) for (let i = 0; i < c.length; i += 2) g[i ? 'lineTo' : 'moveTo'](c[i], c[i + 1]);
+    g.stroke();
+  }
+  g.restore();
+}
+/** The whole head, small on the chest. */
+export function dogBadge(g, cx, y, h) {
+  halfDog(g, cx + 0.4, y, h, 1, false);
+  halfDog(g, cx - 0.4, y, h, -1, false);
+}
+/** The back: half the head, the word down its cut edge and, with a number, the number beside it. */
+export function dogBack(g, w, y, h, number = null) {
+  const dog = h * 0.375;
+  const word = h * 0.2;
+  const gap = h * 0.035;
+  const x = number ? 46 : (w - dog - gap - word) / 2;
+  halfDog(g, x + dog, y, h, 1, true);
+  g.save();
+  g.translate(x + dog + gap + word * 0.46, y + h / 2);
+  g.rotate(Math.PI / 2);
+  lettering(g, 0, 0, h, { dog: false, tall: 1.32 });
+  g.restore();
+  const left = x + dog + gap + word;
+  number?.((left + w - 34) / 2 + 6, y + h / 2, w - left - 54);
+}
+/** Two rows of red stitches round the neck. */
+export function stitches(g, w, dip) {
+  g.save();
+  g.strokeStyle = '#C4162C';
+  g.lineWidth = 3;
+  g.setLineDash([9, 5]);
+  for (const d of [0, 10]) {
+    g.beginPath();
+    g.moveTo(w / 2 - 96 - d, 0);
+    g.quadraticCurveTo(w / 2, (dip + d) * 2, w / 2 + 96 + d, 0);
+    g.stroke();
+  }
+  g.restore();
+}

@@ -3,7 +3,7 @@
 // maker (studio.js), sits on the bought seat (arena.js) and waves in the game's intro (scene/introGuest.js).
 import * as THREE from 'three';
 import { applyKlocuchPose, buildKlocuchFigure, createKlocuchFaceController, roundedBox } from '../scene/klocuchFigure.js';
-import { lettering, makersMark, stripes, weave } from './wiernosc.js';
+import { dogBack, dogBadge, lettering, makersMark, stitches, stripes, weave } from './wiernosc.js';
 
 const BASE = import.meta.env.BASE_URL;
 const FAN_K = 0.786; // the figure's units -> the crowd's (klocuchFan.js K)
@@ -73,10 +73,11 @@ const OUTFITS = {
   red: { base: '#A60615', ink: '#ffffff', kit: 'red' },
   blue: { base: '#0340A8', ink: '#ffffff', kit: 'blue', collar: '#F4F6F9' },
   white: { base: '#EEF0F3', ink: '#A60615' },
-  tee: { base: '#15171C', ink: '#F4F6F8' },
+  tee: { base: '#15171C', ink: '#F4F6F8', plain: true }, // (plain: no star on the sleeves)
   hoodie: { base: '#1A1C22', ink: '#D9DDE4', long: true },
   jacket: { base: '#1F2D4A', ink: '#ffffff', long: true },
-  wiernosc: { base: '#121217', ink: '#F4F6F8' },
+  wiernosc: { base: '#121217', ink: '#F4F6F8', plain: true },
+  wiernosc_pies: { base: '#15171C', ink: '#F4F6F8', plain: true },
 };
 // (the kits' prints come with the neck in five skin colours)
 const NECKS = { fair_nougat: '#F6D0AE', light_nougat: '#F2C89E', warm_tan: '#CF9A6B', deep_brown: '#8A5A3A', very_deep_brown: '#523322' };
@@ -130,6 +131,13 @@ async function torsoFront(look) {
     g.fillStyle = '#F4F6F8';
     star(g, cx, 176, 84);
     text(g, 'WISŁA', cx, 322, 88, '#E0203A');
+  } else if (look.outfit === 'wiernosc_pies') {
+    g.strokeStyle = '#2B2E36';
+    g.lineWidth = 12;
+    g.beginPath();
+    g.arc(cx, -8, 72, 0.12 * Math.PI, 0.88 * Math.PI);
+    g.stroke();
+    dogBadge(g, 366, 78, 138);
   } else if (look.outfit === 'wiernosc') {
     weave(g, TW, TH);
     for (const m of [1, -1]) {
@@ -223,6 +231,13 @@ function torsoBack(look) {
     g.fillRect(0, 406, TW, 8);
   }
   const cx = TW / 2;
+  if (look.outfit === 'wiernosc_pies') {
+    stitches(g, TW, 10);
+    if (look.name) text(g, look.name.toUpperCase(), cx, 58, 50, o.ink, 440, 800);
+    const y = look.name ? 88 : 36; // (what is below 360 goes under the belt)
+    dogBack(g, TW, y, 358 - y, look.num ? (x, my, maxW) => text(g, look.num, x, my + 8, 210, o.ink, maxW) : null);
+    return cv;
+  }
   if (look.outfit === 'wiernosc') {
     stripes(g, 150, 0, 362, 0, 13);
     const plainBack = !look.name && !look.num;
@@ -274,7 +289,7 @@ function sleeve(look, side) {
     g.fillRect(0, 452, 512, 37);
   }
   g.fillStyle = look.outfit === 'white' ? '#A60615' : '#ffffff';
-  if (!o.long && look.outfit !== 'tee' && look.outfit !== 'wiernosc') star(g, side > 0 ? 220 : 292, 130, 54);
+  if (!o.long && !o.plain) star(g, side > 0 ? 220 : 292, 130, 54);
   return cv;
 }
 
