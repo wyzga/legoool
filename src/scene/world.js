@@ -767,9 +767,10 @@ export class LegoNightWorld {
     this.pitchMarks?.flush();
     this.controlMarker?.endFrame();
     this._renderPitchReflection(camera);
-    if (this.ultraMatch?.lightFlare()) {
+    const ultra = this.ultraMatch; // (postfx.render may step the quality down, which drops this.ultraMatch mid-frame)
+    if (ultra?.lightFlare()) {
       try { this.postfx.render(this.scene, camera, dt); }
-      finally { this.ultraMatch.restoreLight(); }
+      finally { ultra.restoreLight(); }
     } else this.postfx.render(this.scene, camera, dt);
   }
 

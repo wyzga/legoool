@@ -6,7 +6,7 @@
 //   - camera pose for StadiumCameraController.setCinematic() with a decaying shake
 // Ribbons / glow texture / brick pool come from superShotFx.js (shared helpers, separate instances).
 import * as THREE from 'three';
-import { Ribbon, BrickPool, makeGlowTexture, makeBrickGeometry } from './superShotFx.js';
+import { Ribbon, followBall, BrickPool, makeGlowTexture, makeBrickGeometry } from './superShotFx.js';
 
 const clamp = THREE.MathUtils.clamp;
 const UP = new THREE.Vector3(0, 1, 0);
@@ -143,19 +143,19 @@ export class HyperShotFx {
 
   // ---------------------------------------------------------------- trail (gold lightning braid)
   _buildTrail() {
-    this.trailMax = 44;
+    this.trailMax = 84;
     this.samples = Array.from({ length: this.trailMax }, () => new THREE.Vector3());
     this.sampleCount = 0;
     this.trailOn = false;
     this.trailIntensity = 0;
     this.trailGain = 1; // < 1: toned-down ribbon (goal replay)
     this.ribbons = [
-      new Ribbon(this.root, this.trailMax, { width: 0.9, color: new THREE.Color(1.0, 0.62, 0.08), power: 1.15 }),
-      new Ribbon(this.root, this.trailMax, { width: 0.4, color: new THREE.Color(1, 1, 0.92), power: 1.6 }),
-      new Ribbon(this.root, this.trailMax, { width: 0.18, color: new THREE.Color(0.3, 0.6, 1.7), power: 0.9 }),
-      new Ribbon(this.root, this.trailMax, { width: 0.1, color: new THREE.Color(1.4, 1.1, 0.3), spiral: 0.7, phase: 0, power: 1.2 }),
-      new Ribbon(this.root, this.trailMax, { width: 0.08, color: new THREE.Color(1, 1, 1), spiral: 0.7, phase: Math.PI * 0.66, power: 1.2 }),
-      new Ribbon(this.root, this.trailMax, { width: 0.08, color: new THREE.Color(1.3, 0.2, 0.3), spiral: 0.7, phase: Math.PI * 1.33, power: 1.2 }),
+      new Ribbon(this.root, this.trailMax, { width: 0.44, color: new THREE.Color(1.0, 0.62, 0.08), power: 1.15, soft: 1.2 }),
+      new Ribbon(this.root, this.trailMax, { width: 0.26, color: new THREE.Color(1, 1, 0.92), power: 1.6, soft: 2 }),
+      new Ribbon(this.root, this.trailMax, { width: 0.13, color: new THREE.Color(0.3, 0.6, 1.7), power: 0.9 }),
+      new Ribbon(this.root, this.trailMax, { width: 0.085, color: new THREE.Color(1.4, 1.1, 0.3), spiral: 0.34, phase: 0, power: 1.2, soft: 1 }),
+      new Ribbon(this.root, this.trailMax, { width: 0.07, color: new THREE.Color(1, 1, 1), spiral: 0.34, phase: Math.PI * 0.66, power: 1.2, soft: 1 }),
+      new Ribbon(this.root, this.trailMax, { width: 0.07, color: new THREE.Color(1.3, 0.2, 0.3), spiral: 0.34, phase: Math.PI * 1.33, power: 1.2, soft: 1 }),
     ];
   }
 
@@ -172,15 +172,7 @@ export class HyperShotFx {
 
   _updateTrail(dt, ballPos) {
     if (this.trailOn && ballPos) {
-      const head = this.samples[0];
-      if (head.distanceTo(ballPos) > 0.2) {
-        const last = this.samples.pop();
-        last.copy(ballPos);
-        this.samples.unshift(last);
-        this.sampleCount = Math.min(this.trailMax, this.sampleCount + 1);
-      } else {
-        head.copy(ballPos);
-      }
+      this.sampleCount = followBall(this.samples, this.sampleCount, ballPos);
     } else {
       this.trailIntensity *= Math.exp(-5 * dt);
       if (this.trailIntensity < 0.01) this.sampleCount = 0;

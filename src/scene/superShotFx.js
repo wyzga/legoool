@@ -195,8 +195,48 @@ export class BrickPool {
 // ----------------------------------------------------------------------------
 // Camera-facing ribbon strand following the ball samples
 // ----------------------------------------------------------------------------
+/** The path behind the ball: samples[0] is the ball itself, then one point every STEP metres (at any frame rate). */
+export const TRAIL = Object.freeze({
+  STEP: 0.2,
+  JUMP: 8, // the ball moved this far in one frame: a cut, not a flight
+  // The strands come out of the ball: dark and a bit narrower than it at its centre, all there HEAD_LEN metres
+  // behind. None is ever wider than the ball (radius 0.44), and their long edges fade out (the shader).
+  HEAD_FROM: 0.15,
+  HEAD_LEN: 1.5,
+  HEAD_WIDTH: 0.6,
+  // ...and they fade out right in front of a camera that flies along behind the ball
+  NEAR: 1.2,
+  NEAR_CLEAR: 4.5,
+  NEAR_CLEAR_SPIRAL: 10, // (the thin spirals look angular from close up)
+});
+
+/** Moves the path along with the ball; returns the new number of samples. */
+export function followBall(samples, count, ballPos) {
+  const max = samples.length;
+  if (count < 1 || samples[Math.min(1, count - 1)].distanceTo(ballPos) > TRAIL.JUMP) {
+    samples[0].copy(ballPos);
+    return 1;
+  }
+  if (count === 1) {
+    if (samples[0].distanceToSquared(ballPos) < 1e-6) return 1;
+    samples[1].copy(samples[0]);
+    count = 2;
+  }
+  samples[0].copy(ballPos);
+  let gap = samples[1].distanceTo(ballPos);
+  while (gap > TRAIL.STEP) {
+    const s = samples.pop();
+    s.copy(samples[1]).lerp(ballPos, TRAIL.STEP / gap);
+    samples.splice(1, 0, s);
+    count = Math.min(max, count + 1);
+    gap -= TRAIL.STEP;
+  }
+  return count;
+}
+
 export class Ribbon {
-  constructor(parent, max, { width, color, spiral = 0, phase = 0, power = 1.4 }) {
+  /** width: half-width at its widest; soft: how quickly it fades toward its long edges. */
+  constructor(parent, max, { width, color, spiral = 0, phase = 0, power = 1.4, soft = 1.5 }) {
     this.max = max;
     this.width = width;
     this.color = color.clone();
@@ -206,21 +246,45 @@ export class Ribbon {
     const geo = new THREE.BufferGeometry();
     this.pos = new Float32Array(max * 2 * 3);
     this.col = new Float32Array(max * 2 * 3);
+    const across = new Float32Array(max * 2);
+    for (let i = 0; i < max; i++) {
+      across[i * 2] = 1;
+      across[i * 2 + 1] = -1;
+    }
     geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
     geo.setAttribute('color', new THREE.BufferAttribute(this.col, 3).setUsage(THREE.DynamicDrawUsage));
+    geo.setAttribute('across', new THREE.BufferAttribute(across, 1));
     const idx = [];
     for (let i = 0; i < max - 1; i++) {
       const a = i * 2;
       idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
     }
     geo.setIndex(idx);
-    this.mat = new THREE.MeshBasicMaterial({
+    this.mat = new THREE.ShaderMaterial({
+      uniforms: { uSoft: { value: soft } },
       vertexColors: true,
       transparent: true,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
       toneMapped: false,
+      vertexShader: /* glsl */ `
+        attribute float across;
+        varying vec3 vColor;
+        varying float vAcross;
+        void main() {
+          vColor = color;
+          vAcross = across;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }`,
+      fragmentShader: /* glsl */ `
+        uniform float uSoft;
+        varying vec3 vColor;
+        varying float vAcross;
+        void main() {
+          gl_FragColor = vec4(vColor * pow(max(0.0, 1.0 - vAcross * vAcross), uSoft), 1.0);
+          #include <colorspace_fragment>
+        }`,
     });
     this.mesh = new THREE.Mesh(geo, this.mat);
     this.mesh.frustumCulled = false;
@@ -244,48 +308,50 @@ export class Ribbon {
     this.mesh.visible = true;
     const P = this.pos;
     const C = this.col;
-    for (let i = 0; i < this.max; i++) {
-      const j = Math.min(i, n - 1);
+    const first = samples[0].distanceTo(samples[1]);
+    const near = (this.spiral ? TRAIL.NEAR_CLEAR_SPIRAL : TRAIL.NEAR_CLEAR) - TRAIL.NEAR;
+    // (a full path ends one step early: its last point drops off already dark)
+    const length = Math.max(1e-3, Math.min(first + (n - 2) * TRAIL.STEP, (this.max - 2) * TRAIL.STEP));
+    for (let j = 0; j < n; j++) {
       const s = samples[j];
       const prev = samples[Math.max(0, j - 1)];
       const nxt = samples[Math.min(n - 1, j + 1)];
       const t = this._t.subVectors(prev, nxt);
       if (t.lengthSq() < 1e-8) t.set(1, 0, 0);
       t.normalize();
-      const u = j / Math.max(1, n - 1); // 0 head .. 1 tail
+      const d = j === 0 ? 0 : first + (j - 1) * TRAIL.STEP; // metres behind the ball
+      const left = Math.max(0, 1 - d / length); // 1 head .. 0 tail
+      const h = Math.min(1, Math.max(0, (d - TRAIL.HEAD_FROM) / TRAIL.HEAD_LEN));
+      const head = h * h * (3 - 2 * h);
       const p = this._p.copy(s);
       if (this.spiral) {
         this._n1.crossVectors(t, UP);
         if (this._n1.lengthSq() < 1e-6) this._n1.set(0, 0, 1);
         this._n1.normalize();
         this._n2.crossVectors(t, this._n1);
-        const a = this.phase + j * 0.62 - time * 16;
-        const r = this.spiral * (0.35 + 0.65 * Math.min(1, u * 3.5));
+        const a = this.phase + d * 1.7 - time * 16;
+        const r = this.spiral * head;
         p.addScaledVector(this._n1, Math.cos(a) * r).addScaledVector(this._n2, Math.sin(a) * r);
       }
       this._view.subVectors(camPos, p);
+      const c = Math.min(1, Math.max(0, (this._view.length() - TRAIL.NEAR) / near));
       this._side.crossVectors(t, this._view);
       if (this._side.lengthSq() < 1e-8) this._side.copy(this._n1);
       this._side.normalize();
-      const w = this.width * (1 - u) ** 0.7 * (i < n ? 1 : 0);
-      const fade = i < n ? Math.pow(1 - u, this.power) * intensity : 0;
-      const k = i * 6;
+      const w = this.width * left ** 0.7 * (TRAIL.HEAD_WIDTH + (1 - TRAIL.HEAD_WIDTH) * head);
+      const fade = left ** this.power * intensity * head * c;
+      const k = j * 6;
       P[k] = p.x + this._side.x * w;
       P[k + 1] = p.y + this._side.y * w;
       P[k + 2] = p.z + this._side.z * w;
       P[k + 3] = p.x - this._side.x * w;
       P[k + 4] = p.y - this._side.y * w;
       P[k + 5] = p.z - this._side.z * w;
-      const r = this.color.r * fade;
-      const g = this.color.g * fade;
-      const b = this.color.b * fade;
-      C[k] = r;
-      C[k + 1] = g;
-      C[k + 2] = b;
-      C[k + 3] = r;
-      C[k + 4] = g;
-      C[k + 5] = b;
+      C[k] = C[k + 3] = this.color.r * fade;
+      C[k + 1] = C[k + 4] = this.color.g * fade;
+      C[k + 2] = C[k + 5] = this.color.b * fade;
     }
+    this.mesh.geometry.setDrawRange(0, (n - 1) * 6);
     this.mesh.geometry.attributes.position.needsUpdate = true;
     this.mesh.geometry.attributes.color.needsUpdate = true;
   }
@@ -548,17 +614,17 @@ export class SuperShotFx {
 
   // ---------------------------------------------------------------- trail
   _buildTrail() {
-    this.trailMax = 46;
+    this.trailMax = 84;
     this.samples = Array.from({ length: this.trailMax }, () => new THREE.Vector3());
     this.sampleCount = 0;
     this.trailOn = false;
     this.trailIntensity = 0;
     this.ribbons = [
-      new Ribbon(this.root, this.trailMax, { width: 0.95, color: new THREE.Color(1.0, 0.1, 0.2), power: 1.1 }),
-      new Ribbon(this.root, this.trailMax, { width: 0.42, color: new THREE.Color(1, 1, 1), power: 1.6 }),
-      new Ribbon(this.root, this.trailMax, { width: 0.2, color: new THREE.Color(0.25, 0.55, 1.6), power: 0.9 }),
-      new Ribbon(this.root, this.trailMax, { width: 0.11, color: new THREE.Color(1.2, 0.25, 0.3), spiral: 0.55, phase: 0, power: 1.3 }),
-      new Ribbon(this.root, this.trailMax, { width: 0.09, color: new THREE.Color(1, 1, 1), spiral: 0.55, phase: Math.PI, power: 1.3 }),
+      new Ribbon(this.root, this.trailMax, { width: 0.44, color: new THREE.Color(1.0, 0.1, 0.2), power: 1.1, soft: 1.2 }),
+      new Ribbon(this.root, this.trailMax, { width: 0.27, color: new THREE.Color(1, 1, 1), power: 1.6, soft: 2 }),
+      new Ribbon(this.root, this.trailMax, { width: 0.14, color: new THREE.Color(0.25, 0.55, 1.6), power: 0.9 }),
+      new Ribbon(this.root, this.trailMax, { width: 0.09, color: new THREE.Color(1.2, 0.25, 0.3), spiral: 0.33, phase: 0, power: 1.3, soft: 1 }),
+      new Ribbon(this.root, this.trailMax, { width: 0.075, color: new THREE.Color(1, 1, 1), spiral: 0.33, phase: Math.PI, power: 1.3, soft: 1 }),
     ];
   }
 
@@ -575,15 +641,7 @@ export class SuperShotFx {
 
   _updateTrail(dt, ballPos) {
     if (this.trailOn && ballPos) {
-      const head = this.samples[0];
-      if (head.distanceTo(ballPos) > 0.22) {
-        const last = this.samples.pop();
-        last.copy(ballPos);
-        this.samples.unshift(last);
-        this.sampleCount = Math.min(this.trailMax, this.sampleCount + 1);
-      } else {
-        head.copy(ballPos);
-      }
+      this.sampleCount = followBall(this.samples, this.sampleCount, ballPos);
     } else {
       this.trailIntensity *= Math.exp(-6 * dt);
       if (this.trailIntensity < 0.01) this.sampleCount = 0;

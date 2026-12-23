@@ -756,7 +756,9 @@ export class BallVisual {
       // sample is still fresh, and the streak used to start at the boot with a blunt full-width edge)
       const e = Math.min(1, (rows - 1 - k) / Math.max(1, Math.min(rows - 1, tailRows)));
       const tail = e * e * (3 - 2 * e);
-      const half = s.half * (0.1 + 0.9 * t) * (0.05 + 0.95 * tail);
+      // no wider than the ball where it leaves it, its full width a metre and a half behind
+      const wide = s.half * (0.1 + 0.9 * t) * (0.05 + 0.95 * tail);
+      const half = Math.min(wide, this.radius * 0.8 + Math.min(1, run / 1.5) * wide);
       const fade = Math.min(1, t * Math.sqrt(t) * s.intensity * (1 + 0.35 * s.hot)) * tail;
       const hot = s.hot * t * t * t * t; // white only right behind the ball, the team colour after it
       const o = k * 6;
