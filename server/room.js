@@ -11,6 +11,7 @@
 import crypto from 'node:crypto';
 import { MatchEngine } from '../src/game/matchEngine.js';
 import { RemoteInput } from '../src/game/remoteInput.js';
+import { setSidesSwapped } from '../src/game/sides.js';
 import { MatchStats } from '../src/game/matchStats.js';
 import { CAPTAIN_TUNING, captainRating } from '../src/game/captain.js';
 import { pickAutoSquads, MATE_DIFFICULTY } from '../src/game/constants.js';
@@ -1083,6 +1084,9 @@ export class MatchRoom {
       this._afkStep(SIM_DT);
       if (this.status !== 'playing') return; // a walkover for nobody at the controls (sent, loop stopped)
       if (!this.engine.paused) {
+        // the ends of THIS match (one value for the whole process, sides.js) before the directors act: they run ahead
+        // of engine.update, and the last match run may be in its other half (the VAR's free kick at one's own goal)
+        setSidesSwapped(this.engine.sidesSwapped);
         this.scuffleDirector?.preStep(SIM_DT); // places the scuffling players before the engine step
         this.varDirector?.preStep(SIM_DT); // the VAR review's clock (holds the penalty meanwhile)
         const busy = Boolean(this.superDirector.active || this.scuffleDirector?.active || this.varDirector?.active);

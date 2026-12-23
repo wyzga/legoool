@@ -1208,6 +1208,7 @@ export class MatchEngine {
    * taker then plays it (human aims + pass keys, AI after a short beat).
    */
   _setupSetPiece(oob) {
+    setSidesSwapped(this.sidesSwapped); // (called from outside update() too: online another match may have run last)
     // a stoppage: an advantage still on is over, a card it left owing is shown now (fouls.js)
     if (this.advantage || this.pendingCards?.length) flushPendingCards(this);
     this.advantageEnd = null; // (the whistle: no "play on" flash over the set piece)
