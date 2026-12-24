@@ -99,8 +99,7 @@ export function flares({ low = false } = {}) {
   line(-21, 21, 3.4, (z) => add(gRow(10).x, gRow(10).y, z, Math.PI / 2));
   // the White Star
   const S = STAR;
-  const star = [...starOutline(S.R, S.IN, S.STEP), ...starOutline(S.R * 0.55, S.IN, S.STEP * 1.5), [0, 0]];
-  star.forEach(([u, v]) => {
+  starOutline(S.R, S.IN, S.STEP).forEach(([u, v]) => { // (the outline alone: nothing burns inside it)
     const p = mlyn(S.ROW + v / S.ROW_LEN);
     out.push({ x: p.x, y: p.y + clothY, z: u, yaw: -Math.PI / 2, at: 0.1 + r() * 0.8, star: true, size: 1.1 });
   });
