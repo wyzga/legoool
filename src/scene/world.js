@@ -705,6 +705,7 @@ export class LegoNightWorld {
     this._hidePitchOccluders(this.draftMode ? null : matchState);
     this.weather?.update(realStep, step, this.cameraController.camera);
     this.ultraMatch?.update(this._lastUltraState, step);
+    this.filmLight?.(); // ŚWIĄTECZNA SCENA (scene/xmas/xmasFilm.js): its own light on the stadium's lamps
     this._render(realStep);
   }
 

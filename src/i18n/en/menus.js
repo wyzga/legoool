@@ -889,4 +889,8 @@ export default {
   'Ostatnia szansa': 'Last chance',
   'Puchar UEFA 2000': 'UEFA Cup 2000',
   '88. minuta': '88th minute',
+
+  // the Christmas scene (src/scene/xmas/)
+  'WESOŁYCH ŚWIĄT': 'MERRY CHRISTMAS',
+  'Świąteczna scena': 'Christmas scene',
 };

@@ -101,6 +101,7 @@ import { pickAmpSquads } from './game/ampSquad.js';
 import { BlindFootballFx } from './scene/blindFootballFx.js';
 import { BlindAudio } from './game/blindAudio.js';
 import { BlindIntro } from './scene/blindIntro.js';
+import { markXmasFilmSeen, xmasFilmWaits } from './game/xmasDays.js';
 import { BlindCommentary } from './game/blindCommentary.js';
 import { BlindView, showBlindStart, isBlindStartOpen, blindStartHandleNav } from './ui/blindView.js';
 import { MayhemHud } from './ui/mayhemHud.js';
@@ -284,6 +285,7 @@ async function bootstrap() {
   let blindAudio = null;
   let blindComm = null; // BLIND FUTBOL's commentator (game/blindCommentary.js)
   let blindIntro = null; // BLIND FUTBOL's walk out and the faces (scene/blindIntro.js)
+  let xmasFilm = null; // ŚWIĄTECZNA SCENA: once a player, 24-26 December, before the start menu (scene/xmas/xmasFilm.js)
   let blindView = null;
   let mayhemHud = null; // walls and super-shot meters (ui/mayhemHud.js)
   // POWROTY NA REYMONTA: one free kick at 1:1 in added time (game/comebackMode.js); appModes 'comeback_menu' / 'comeback'
@@ -3673,7 +3675,7 @@ async function bootstrap() {
     // Draft music: scheduled now, audible once the first gesture unlocks the AudioContext
     menuMusic = new MenuMusic({ audio });
     mayhemMusic = new MenuMusic({ audio, ...MAYHEM_MUSIC });
-    menuMusic.start();
+    if (!xmasFilmWaits()) menuMusic.start(); // (ŚWIĄTECZNA SCENA has its own music: the menu's starts after it)
 
     // Debug (?debug=1): window.__goalLine — KLOCKOWE OKO JASTRZĘBIA from tests (show a verdict, read its state)
     if (new URLSearchParams(window.location.search).get('debug') === '1') {
@@ -3792,6 +3794,34 @@ async function bootstrap() {
       };
     }
 
+    // ŚWIĄTECZNA SCENA (scene/xmas/xmasFilm.js), 24-26 December, the first time the game is opened: the club's
+    // Christmas Eve at Reymonta, played by the engine, then the start menu. False: not today, seen, or not built.
+    const playXmasFilm = async () => {
+      if (!xmasFilmWaits()) return false;
+      try {
+        const { XmasFilm } = await import('./scene/xmas/xmasFilm.js');
+        xmasFilm = new XmasFilm({ world, audio, roster });
+        if (!(await xmasFilm.prepare())) throw new Error('the stadium is not ready');
+        appMode = 'intro'; // (a film before the menu: the phone's screen stays on, no menu layout)
+        xmasFilm.play({
+          onEnd: () => {
+            xmasFilm = null;
+            markXmasFilmSeen();
+            showStartMenu({ animate: true });
+            menuMusic.start();
+          },
+        });
+        hideLoadingOverlay();
+        if (new URLSearchParams(window.location.search).get('debug') === '1') window.__xmas = xmasFilm;
+        return true;
+      } catch (err) {
+        console.warn('[Święta] the scene could not be played:', err);
+        xmasFilm?.dispose();
+        xmasFilm = null;
+        return false;
+      }
+    };
+
     setLoadingProgress(100);
     if (offlinePackPending()) await downloadGameFirst();
     // Twierdza: the page went away during a fortress match -> it was lost; show the ladder with the reason
@@ -3826,9 +3856,10 @@ async function bootstrap() {
     } else if (fortressRun.resolvedForfeit) {
       const lost = fortressRun.resolvedForfeit;
       showFortress('hub', { highlight: { index: (lost.matchNo || 1) - 1, kind: 'loss' } });
-    } else {
+    } else if (!(await playXmasFilm())) {
       showStartMenu({ animate: false });
     }
+    if (!xmasFilm) menuMusic.start(); // (another link was opened instead of the film: the music as always)
     setTimeout(() => {
       hideLoadingOverlay();
       if (appMode === 'menu') {
@@ -3889,6 +3920,7 @@ async function bootstrap() {
 
       engine?.pollInput?.(dt);
       intro?.update(dt);
+      xmasFilm?.update(dt);
       // EKRAN NIE GAŚNIE (screenWake.js): the intro, a match, training, a comeback keep the phone's screen on
       keepScreenOn(SCREEN_ON_MODES.has(appMode), now / 1000);
       if (fortressFinale) {

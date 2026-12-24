@@ -1,0 +1,88 @@
+/* ==========================================================================
+   ŚWIĄTECZNA SCENA (src/scene/xmas/xmasFilm.js): the letterbox, the black and the skip button. The wishes are
+   stars in the 3D sky; the text here is for screen readers.
+   ========================================================================== */
+.xf-root {
+  position: fixed;
+  inset: 0;
+  z-index: 90; /* under the loading card (100), which fades out over the black */
+  display: none;
+  overflow: hidden;
+  font-family: var(--font, 'Archivo', 'Arial Narrow', system-ui, sans-serif);
+  touch-action: none;
+}
+
+.xf-root.is-on {
+  display: block;
+}
+
+.xf-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 8.5vh;
+  background: #000;
+}
+
+.xf-bar-top {
+  top: 0;
+}
+
+.xf-bar-bottom {
+  bottom: 0;
+}
+
+.xf-fade {
+  position: absolute;
+  inset: 0;
+  background: #000;
+  opacity: 1;
+  pointer-events: none;
+}
+
+.xf-wishes {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.xf-skip {
+  position: absolute;
+  right: max(3vw, env(safe-area-inset-right));
+  bottom: calc(8.5vh + 18px);
+  min-height: 44px;
+  padding: 0 20px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 0;
+  background: rgba(0, 0, 0, 0.45);
+  color: #fff;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  opacity: 0.75;
+}
+
+.xf-skip:hover,
+.xf-skip:focus-visible {
+  opacity: 1;
+  background: rgba(0, 0, 0, 0.7);
+}
+
+.xf-root.is-leaving {
+  pointer-events: none;
+}
+
+.xf-root.is-leaving .xf-skip,
+.xf-root.is-leaving .xf-bar {
+  display: none;
+}
+
+.xf-root.is-leaving .xf-fade {
+  opacity: 0 !important;
+  transition: opacity 0.6s linear;
+}
